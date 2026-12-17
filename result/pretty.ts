@@ -1,11 +1,22 @@
-import type { ContainmentResultValue, Result } from './types';
+import { RELEVANCE_ORDER } from './types';
+import type { GroupResult } from './types';
 
-const RESULT_WIDTH = Math.max(...(['CONTAIN', 'PARTIALY_CONTAIN', 'ALIGNED', 'DEPEND', 'REJECTED'] as ContainmentResultValue[]).map(s => s.length));
+const RESULT_WIDTH = Math.max(...RELEVANCE_ORDER.map(s => s.length));
 
-export function prettyResult(result: Result): string[] {
-  return Object.entries(result.starPatternsContainment).map(([starPattern, c]) => {
-    const label = c.result.padEnd(RESULT_WIDTH);
+function groupLabel(group: GroupResult): string {
+  const role = group.role ?? 'no role';
+  return `${role}: ${group.shapes.join(', ')}`;
+}
+
+export function prettyGroupResult(group: GroupResult): string[] {
+  const lines = [`      ${group.result.padEnd(RESULT_WIDTH)}  ${groupLabel(group)}${group.note ? `  (${group.note})` : ''}`];
+  for (const [starPattern, c] of Object.entries(group.query?.starPatternsContainment ?? {})) {
     const shape = c.target?.[0] ? `  ${c.target[0]}` : '';
-    return `      ${starPattern.padEnd(20)}  →  ${label}${shape}`;
-  });
+    lines.push(`          ${starPattern.padEnd(20)}  →  ${c.result.padEnd(RESULT_WIDTH)}${shape}`);
+  }
+  for (const [required, r] of Object.entries(group.shape?.requiredShapes ?? {})) {
+    const provided = r.providedShape ? `  ←  ${r.providedShape}` : '';
+    lines.push(`          ${required}  →  ${r.result.padEnd(RESULT_WIDTH)}${provided}`);
+  }
+  return lines;
 }

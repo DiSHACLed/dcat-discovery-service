@@ -1,4 +1,9 @@
-export type ContainmentResultValue = "CONTAIN" | "PARTIALY_CONTAIN" | "ALIGNED" | "DEPEND" | "REJECTED";
+import type { ShapeRole } from '../types';
+
+/** The subsumption results, from the most to the least favourable. */
+export type RelevanceDegree = "CONTAINED" | "ALIGNED" | "UNALIGNED" | "WEAKLY_REJECTED" | "REJECTED";
+
+export const RELEVANCE_ORDER: RelevanceDegree[] = ["CONTAINED", "ALIGNED", "UNALIGNED", "WEAKLY_REJECTED", "REJECTED"];
 
 export type ContainmentTypeValue = "FULL" | "PARTIAL" | "NONE";
 
@@ -26,13 +31,44 @@ export type Bindings = {
 
 /** Mirrors IContainmentResult. */
 export type StarPatternContainment = {
-  result: ContainmentResultValue;
+  result: RelevanceDegree;
   target?: string[];
   bindings: Record<string, Bindings>;
 };
 
-/** Mirrors IResult. */
+/** The query-shape subsumption result of a shape group; mirrors IResult. */
 export type Result = {
   visitShapeBoundedResource: Record<string, boolean>;
   starPatternsContainment: Record<string, StarPatternContainment>;
+  // constructs of the input query outside the supported profile, which were discarded
+  unsupported?: string[];
+};
+
+/** Mirrors IShapeConstraintOutcome. */
+export type ConstraintOutcome = {
+  kind: "property" | "negative" | "closed" | "disjunction" | "unsupported";
+  predicate?: string;
+  outcome: "met" | "possible" | "excluded" | "unknown";
+};
+
+/** The shape-shape subsumption result of a shape group; mirrors IShapeSubsumptionResult. */
+export type ShapeResult = {
+  // the result of each required shape, and the provided shape that gave it
+  requiredShapes: Record<string, { result: RelevanceDegree; providedShape?: string; constraints: ConstraintOutcome[] }>;
+  // constructs of the required shapes outside the supported profile
+  unsupported?: string[];
+};
+
+/** The result of one shape group. */
+export type GroupResult = {
+  role?: ShapeRole;
+  relation?: string;
+  shapes: string[];
+  result: RelevanceDegree;
+  // with an input SPARQL query
+  query?: Result;
+  // with an input SHACL shape
+  shape?: ShapeResult;
+  // why the group has a result without the algorithm
+  note?: string;
 };
