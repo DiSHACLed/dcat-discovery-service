@@ -1,5 +1,5 @@
 import type { CatalogEntity, CatalogRecord, SearchCatalogResult, SearchEntityResult } from './types';
-import { prettyResult } from './result/pretty';
+import { prettyGroupResult } from './result/pretty';
 
 function sourceLabel(record: CatalogRecord): string {
   const { source: inner, graph } = record.source;
@@ -14,8 +14,10 @@ function sourceLabel(record: CatalogRecord): string {
 
 function prettyCatalogEntity(entity: CatalogEntity): string[] {
   const lines = [`      · ${entity.entityType.padEnd(20)} ${entity.entity}`];
-  if (entity.shapes.length > 0)
-    lines.push(`          shapes: ${entity.shapes.map(s => s.name).join(', ')}`);
+  for (const group of entity.groups)
+    lines.push(`          ${(group.role ?? 'no role').padEnd(14)} ${group.shapes.map(s => s.name).join(', ')}`);
+  if (entity.linkedShapes.length > 0)
+    lines.push(`          ${'via sh:node'.padEnd(14)} ${entity.linkedShapes.map(s => s.name).join(', ')}`);
   return lines;
 }
 
@@ -39,7 +41,7 @@ export function prettyCatalogStore(store: CatalogRecord[]): string {
 }
 
 function prettySearchEntityResult(result: SearchEntityResult): string[] {
-  return [`    [${result.entityType}] ${result.entity}`, ...prettyResult(result.result)];
+  return [`    ${result.relevance} [${result.entityType}] ${result.entity}`, ...result.groups.flatMap(prettyGroupResult)];
 }
 
 function prettySearchCatalogResult(result: SearchCatalogResult): string[] {
@@ -49,8 +51,8 @@ function prettySearchCatalogResult(result: SearchCatalogResult): string[] {
   return lines;
 }
 
-export function prettySearchResults(starPatternNames: string[], results: SearchCatalogResult[]): string {
-  const lines = [`=== /search ===`, `Query star patterns: ${starPatternNames.join(', ') || '(none)'}`];
+export function prettySearchResults(inputLabel: string, results: SearchCatalogResult[]): string {
+  const lines = [`=== /search ===`, inputLabel];
   if (results.length === 0) {
     lines.push('  (no matches)');
   } else {

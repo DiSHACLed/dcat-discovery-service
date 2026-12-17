@@ -1,17 +1,14 @@
 import { app, errorHandler } from 'mu';
-import type { Request, Response } from 'express';
-import { Parser as SPARQLParser } from '@traqula/parser-sparql-1-1';
-import { toAlgebra } from '@traqula/algebra-sparql-1-1';
-import { generateQuery } from 'query-shape-detection';
+import type { NextFunction, Request, Response } from 'express';
 import type { CatalogRecord } from './types';
 import { filterNonNil } from './types';
 import { loadCatalog } from './load';
 import { search } from './search';
+import { InputError, parseDiscoveryRequest } from './input';
+import type { DiscoveryInput, DiscoveryParams } from './input';
 import { prettyCatalogStore, prettySearchResults } from './pretty';
 import { sources } from './config/sources';
 import { MU_ID } from './config/sources';
-
-const sparqlParser = new SPARQLParser();
 
 export const catalogStore: CatalogRecord[] = filterNonNil(
   await Promise.all(Object.entries(sources).map(([id, src]) => loadCatalog(id, src)))
@@ -25,39 +22,58 @@ app.get('/index', (req: Request, res: Response) => {
     return res.json(catalogStore.map(({ id, source, entities }) => ({
       id,
       source,
-      entities: entities.map(({ entity, entityType, shapes }) => ({
+      entities: entities.map(({ entity, entityType, shapes, groups, linkedShapes }) => ({
         entity,
         entityType,
         shapes: shapes.map(s => s.toJson()),
+        groups: groups.map(({ role, relation, shapes }) => ({
+          ...(role !== undefined && { role }),
+          ...(relation !== undefined && { relation }),
+          shapes: shapes.map(s => s.name),
+        })),
+        linkedShapes: linkedShapes.map(s => s.toJson()),
       })),
     })));
   }
   res.type('text/plain').send(prettyCatalogStore(catalogStore));
 });
 
-// ─── GET /search ──────────────────────────────────────────────────────────────
+// ─── GET and POST /search ─────────────────────────────────────────────────────
+// The discovery request is either an input SPARQL query (`query`), or an input SHACL shape (`shape`, in the RDF
+// serialization `format`, text/turtle by default), with optionally the IRI of the input shape (`shapeIri`) and a shape
+// role (`role`: hydra:expects or hydra:returns). GET takes them as query parameters, POST as a JSON body.
 
-app.get('/search', (req: Request, res: Response) => {
-  const queryString = req.query['query'] as string | undefined;
-  if (!queryString)
-    return res.status(400).json({ error: 'Missing required query parameter: query' });
+function inputLabel(input: DiscoveryInput): string {
+  if (input.kind === 'query')
+    return `Query star patterns: ${Array.from(input.query.starPatterns.keys()).join(', ') || '(none)'}`;
+  return `Input shapes: ${input.shapes.map(s => s.name).join(', ')}${input.role ? ` (role ${input.role})` : ''}`;
+}
 
-  let query;
+async function handleSearch(params: DiscoveryParams, req: Request, res: Response) {
+  let input: DiscoveryInput;
   try {
-    query = generateQuery(toAlgebra(sparqlParser.parse(queryString)));
-  } catch (e: any) {
-    return res.status(400).json({ error: `Invalid SPARQL query: ${e.message}` });
+    input = await parseDiscoveryRequest(params);
+  } catch (e: unknown) {
+    if (e instanceof InputError) return res.status(400).json({ error: e.message });
+    throw e;
   }
 
-  const starPatternNames = Array.from(query.starPatterns.keys());
-  const results = search(catalogStore, query);
-  const text = prettySearchResults(starPatternNames, results);
+  const results = search(catalogStore, input);
+  const text = prettySearchResults(inputLabel(input), results);
   console.log(text);
 
   if (req.accepts('text/plain'))
     return res.type('text/plain').send(text);
 
   res.json({ results });
+}
+
+app.get('/search', (req: Request, res: Response, next: NextFunction) => {
+  handleSearch(req.query as DiscoveryParams, req, res).catch(next);
+});
+
+app.post('/search', (req: Request, res: Response, next: NextFunction) => {
+  handleSearch((req.body ?? {}) as DiscoveryParams, req, res).catch(next);
 });
 
 // ─── POST /reload ─────────────────────────────────────────────────────────────

@@ -1,20 +1,21 @@
 import { ContainmentResult, ContainmentType as ContainmentTypeEnum } from 'query-shape-detection';
-import type { IResult, IContainmentResult, IBindings, ITriple } from 'query-shape-detection';
+import type { IResult, IContainmentResult, IBindings, ITriple, IShapeSubsumptionResult } from 'query-shape-detection';
 import type {
   Bindings,
-  ContainmentResultValue,
   ContainmentTypeValue,
+  RelevanceDegree,
   Result,
+  ShapeResult,
   StarPatternContainment,
 } from './types';
 
-function toContainmentResultValue(r: ContainmentResult): ContainmentResultValue {
+export function toRelevanceDegree(r: ContainmentResult): RelevanceDegree {
   switch (r) {
-    case ContainmentResult.CONTAIN:          return "CONTAIN";
-    case ContainmentResult.PARTIALY_CONTAIN: return "PARTIALY_CONTAIN";
-    case ContainmentResult.ALIGNED:          return "ALIGNED";
-    case ContainmentResult.DEPEND:           return "DEPEND";
-    case ContainmentResult.REJECTED:         return "REJECTED";
+    case ContainmentResult.CONTAINED:       return "CONTAINED";
+    case ContainmentResult.ALIGNED:         return "ALIGNED";
+    case ContainmentResult.UNALINGED:       return "UNALIGNED";
+    case ContainmentResult.WEAKLY_REJECTED: return "WEAKLY_REJECTED";
+    case ContainmentResult.REJECTED:        return "REJECTED";
   }
 }
 
@@ -74,7 +75,7 @@ function toStarPatternContainment(c: IContainmentResult): StarPatternContainment
   }
 
   return {
-    result: toContainmentResultValue(c.result),
+    result: toRelevanceDegree(c.result),
     ...(c.target !== undefined ? { target: c.target } : {}),
     bindings,
   };
@@ -91,5 +92,25 @@ export function toResult(r: IResult): Result {
     starPatternsContainment[starPattern] = toStarPatternContainment(containment);
   }
 
-  return { visitShapeBoundedResource, starPatternsContainment };
+  return {
+    visitShapeBoundedResource,
+    starPatternsContainment,
+    ...(r.unsupported !== undefined ? { unsupported: r.unsupported } : {}),
+  };
+}
+
+export function toShapeResult(r: IShapeSubsumptionResult): ShapeResult {
+  const requiredShapes: ShapeResult['requiredShapes'] = {};
+  for (const [shape, { result, providedShape, constraints }] of r.requiredShapes) {
+    requiredShapes[shape] = {
+      result: toRelevanceDegree(result),
+      ...(providedShape !== undefined ? { providedShape } : {}),
+      constraints: constraints.map(({ kind, predicate, outcome }) => ({
+        kind,
+        ...(predicate !== undefined ? { predicate } : {}),
+        outcome,
+      })),
+    };
+  }
+  return { requiredShapes, ...(r.unsupported !== undefined ? { unsupported: r.unsupported } : {}) };
 }
